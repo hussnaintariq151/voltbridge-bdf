@@ -1,0 +1,30 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    container_name: voltbridge-backend
+    environment:
+      - APP_ENV=production
+      - CORS_ORIGINS=*
+      - MAX_FILES_PER_BATCH=12
+      - MAX_FILE_SIZE_MB=250
+    ports:
+      - "8000:8000"
+    volumes:
+      - bdf_batches:/app/.tmp_batches
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    container_name: voltbridge-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  bdf_batches:

@@ -1,0 +1,22 @@
+{
+  "name": "voltbridge-bdf-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "10-Second Multi-Vendor Battery Cycler Harmonizer & Analytics Workbench (React + FastAPI)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n BACKEND,FRONTEND -c cyan,magenta \"npm run dev --workspace=@bdf/backend\" \"npm run dev --workspace=@bdf/frontend\"",
+    "dev:backend": "npm run dev --workspace=@bdf/backend",
+    "dev:frontend": "npm run dev --workspace=@bdf/frontend",
+    "build": "npm run build --workspace=@bdf/frontend",
+    "test:backend": "npm run test --workspace=@bdf/backend",
+    "docker:up": "docker compose up --build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "typescript": "^5.6.3"
+  }
+}

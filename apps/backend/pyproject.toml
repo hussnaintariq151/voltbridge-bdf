@@ -1,0 +1,24 @@
+[project]
+name = "voltbridge-bdf-backend"
+version = "1.0.0"
+description = "Deterministic multi-vendor battery cycler ingestion and BDF analytics API"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.6",
+    "python-multipart>=0.0.9",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.2",
+    "polars>=1.9.0",
+    "numpy>=1.26.4",
+    "scipy>=1.13.1",
+    "pandas>=2.2.2",
+    "pyarrow>=17.0.0",
+    "NewareNDA>=2024.7.0",
+    "yadg>=5.1.0",
+    "access-parser>=0.0.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

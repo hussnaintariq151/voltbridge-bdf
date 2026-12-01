@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "1.0.0",
+  "bdfColumnMap": {
+    "test_time_s": "Test Time / s",
+    "voltage_v": "Voltage / V",
+    "current_a": "Current / A",
+    "cycle_count": "Cycle Count",
+    "step_count": "Step Count",
+    "temp_c": "Ambient Temperature / degC"
+  },
+  "vendors": {
+    "NEWARE_NDA": {
+      "brand": "Neware",
+      "format": ".nda (Binary)",
+      "badgeColor": "#10b981",
+      "signature": "Magic ASCII 'NEWARE'"
+    },
+    "NEWARE_NDAX": {
+      "brand": "Neware",
+      "format": ".ndax (ZIP/NDC)",
+      "badgeColor": "#059669",
+      "signature": "PK\\x03\\x04 + .ndc/step.xml"
+    },
+    "BIOLOGIC_MPR": {
+      "brand": "BioLogic",
+      "format": ".mpr (EC-Lab Binary)",
+      "badgeColor": "#3b82f6",
+      "signature": "BIO-LOGIC MODULAR FILE"
+    },
+    "BIOLOGIC_MPT": {
+      "brand": "BioLogic",
+      "format": ".mpt (EC-Lab ASCII)",
+      "badgeColor": "#60a5fa",
+      "signature": "EC-Lab / BT-Lab ASCII FILE"
+    },
+    "ARBIN_RES": {
+      "brand": "Arbin",
+      "format": ".res (Jet/ACE DB)",
+      "badgeColor": "#f59e0b",
+      "signature": "Standard Jet/ACE DB"
+    },
+    "MACCOR_TXT": {
+      "brand": "Maccor",
+      "format": ".txt (TSV/CSV)",
+      "badgeColor": "#a855f7",
+      "signature": "Maccor Header / Today's Date"
+    },
+    "BDF_PARQUET": {
+      "brand": "BDF Canonical",
+      "format": ".parquet",
+      "badgeColor": "#14b8a6",
+      "signature": "PAR1 + BDF Schema"
+    },
+    "BDF_CSV": {
+      "brand": "BDF Canonical",
+      "format": ".csv",
+      "badgeColor": "#2dd4bf",
+      "signature": "Official BDF Headers"
+    }
+  },
+  "supportedExtensions": [
+    ".nda",
+    ".ndax",
+    ".mpr",
+    ".mpt",
+    ".res",
+    ".txt",
+    ".csv",
+    ".parquet"
+  ],
+  "defaults": {
+    "pulseWindowS": 10.0,
+    "dqdvVoltageStepV": 0.005,
+    "eolRetentionPct": 80.0,
+    "tempMinC": -40.0,
+    "tempMaxC": 120.0,
+    "maxFilesPerBatch": 12,
+    "maxFileSizeMb": 250
+  },
+  "tracePalette": [
+    "#38bdf8",
+    "#34d399",
+    "#fbbf24",
+    "#c084fc",
+    "#fb7185",
+    "#2dd4bf",
+    "#f97316",
+    "#818cf8"
+  ]
+}
