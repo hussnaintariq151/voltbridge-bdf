@@ -216,28 +216,76 @@ def compute_dqdv(
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     90% Core Engine: Deterministic dQ/dV (Ah/V) on a uniform voltage grid
-    with Savitzky-Golay smoothing.
+    with single-sweep isolation (prevents multi-step Cyc#0 sawtooth spikes)
+    and Savitzky-Golay smoothing.
     """
-    sub = df.filter((pl.col("cycle_count") == cycle_num) & (pl.col("step_type") == step_type))
+    indexed = df.with_row_index("_ridx")
+    sub = indexed.filter(
+        (pl.col("cycle_count") == cycle_num) & (pl.col("step_type") == step_type)
+    )
     if len(sub) < 16:
         return np.array([]), np.array([])
 
-    t = sub["test_time_s"].to_numpy()
-    v = sub["voltage_v"].to_numpy()
-    i = sub["current_a"].to_numpy()
+    # Isolate the primary contiguous galvanostatic sweep within this cycle/direction
+    # so HPPC pulses or multiple sweeps logged under Cyc# 0 never interleave on Voltage
+    ridx = sub["_ridx"].to_numpy()
+    stp = sub["step_count"].to_numpy()
+    t_all = sub["test_time_s"].to_numpy()
+    i_all = sub["current_a"].to_numpy()
+
+    seg_breaks = np.zeros(len(sub), dtype=bool)
+    seg_breaks[1:] = ((ridx[1:] - ridx[:-1]) > 3) | (stp[1:] != stp[:-1])
+    seg_ids = np.cumsum(seg_breaks)
+
+    if seg_ids[-1] > 0:
+        best_seg = 0
+        best_q = -1.0
+        for sid in range(int(seg_ids[-1]) + 1):
+            mask = seg_ids == sid
+            if int(mask.sum()) < 16:
+                continue
+            t_seg = t_all[mask]
+            i_seg = i_all[mask]
+            dt_seg = np.maximum(np.diff(t_seg, prepend=t_seg[0]), 0.0)
+            q_tot = float(np.sum(np.abs(i_seg) * dt_seg))
+            if q_tot > best_q:
+                best_q = q_tot
+                best_seg = sid
+        sub_mask = seg_ids == best_seg
+        t = t_all[sub_mask]
+        v = sub["voltage_v"].to_numpy()[sub_mask]
+        i = i_all[sub_mask]
+    else:
+        t = t_all
+        v = sub["voltage_v"].to_numpy()
+        i = i_all
+
+    if len(t) < 16:
+        return np.array([]), np.array([])
 
     dt = np.diff(t, prepend=t[0])
     dt = np.where(dt > 0, dt, 0.0)
     q = np.cumsum(np.abs(i) * dt) / 3600.0
 
-    # Sort by Voltage and collapse exact duplicate voltage samples cleanly
-    order = np.argsort(v)
-    v_s, q_s = v[order], q[order]
-    v_unique, unique_idx = np.unique(v_s, return_index=True)
-    q_unique = q_s[unique_idx]
+    # Bin voltage onto v_step resolution and enforce monotonic Q(V) to eliminate CV/noise spikes
+    v_binned = np.round(v / v_step) * v_step
+    bin_df = (
+        pl.DataFrame({"vb": v_binned, "q": q})
+        .group_by("vb")
+        .agg(pl.col("q").median().alias("q"))
+        .sort("vb")
+    )
+    v_unique = bin_df["vb"].to_numpy()
+    q_unique = bin_df["q"].to_numpy()
 
     if len(v_unique) < 10:
         return np.array([]), np.array([])
+
+    # Enforce physical monotonicity along Voltage (CHG increases with V, DCHG decreases with V)
+    if step_type == "DCHG":
+        q_unique = np.minimum.accumulate(q_unique)
+    else:
+        q_unique = np.maximum.accumulate(q_unique)
 
     v_min, v_max = float(v_unique.min()), float(v_unique.max())
     if (v_max - v_min) < 8 * v_step:

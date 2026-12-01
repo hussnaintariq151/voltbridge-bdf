@@ -23,11 +23,17 @@ async def ingest_batch_endpoint(
     files: Annotated[list[UploadFile], File(description="Mixed battery cycler files")],
     pulse_window_s: Annotated[float, Form(ge=0.1, le=120.0)] = settings.DEFAULT_PULSE_WINDOW_S,
     dqdv_v_step: Annotated[float, Form(ge=0.001, le=0.05)] = settings.DEFAULT_DQDV_V_STEP,
+    append_to_batch_id: Annotated[str | None, Form()] = None,
+    is_gzipped: Annotated[bool, Form()] = False,
+    original_filename: Annotated[str | None, Form()] = None,
 ):
     return await ingest_uploaded_batch(
         files=files,
         pulse_window_s=pulse_window_s,
         dqdv_v_step=dqdv_v_step,
+        append_to_batch_id=append_to_batch_id,
+        is_gzipped=is_gzipped,
+        original_filename=original_filename,
     )
 
 

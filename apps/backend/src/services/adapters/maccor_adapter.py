@@ -83,6 +83,7 @@ def parse_maccor(file_path: str) -> pl.DataFrame:
         file_path,
         separator=sep,
         skip_rows=header_idx,
+        quote_char=None,
         infer_schema=False,
         encoding="latin-1",
         truncate_ragged_lines=True,
@@ -136,17 +137,25 @@ def parse_maccor(file_path: str) -> pl.DataFrame:
             v_scale = 1e-3
     voltage_v = voltage_v * v_scale
 
-    # Current (Amperes) + State/Md sign enforcement (Charge +, Discharge -)
+    # Current (Amperes) + strict Maccor State/Md sign enforcement (C -> +I, D -> -I, R -> 0.0)
     i_scale = 1e-3 if ("mamp" in i_col.lower() or "[ma]" in i_col.lower()) else 1.0
-    current_a = to_f64(i_col) * i_scale
+    raw_i = to_f64(i_col) * i_scale
 
     if state_col:
-        states = df_raw[state_col].fill_null("").str.strip_chars().str.to_uppercase().to_numpy()
-        is_dchg = np.isin(states, ["D", "DCHG", "DISCHARGE"])
-        is_chg = np.isin(states, ["C", "CHG", "CHARGE"])
+        st_upper = df_raw[state_col].fill_null("").str.strip_chars().str.to_uppercase()
+        abs_i = np.abs(raw_i)
+        is_dchg = st_upper.str.starts_with("D").to_numpy()
+        is_chg = st_upper.str.starts_with("C").to_numpy()
+        is_rest = (
+            st_upper.str.starts_with("R")
+            | st_upper.str.starts_with("O")
+            | st_upper.str.starts_with("P")
+        ).to_numpy()
         current_a = np.where(
-            is_dchg, -np.abs(current_a), np.where(is_chg, np.abs(current_a), current_a)
+            is_dchg, -abs_i, np.where(is_rest, 0.0, np.where(is_chg, abs_i, raw_i))
         )
+    else:
+        current_a = raw_i
 
     cycle_count = (
         df_raw[cyc_col].cast(pl.Int32, strict=False).fill_null(0).to_numpy()

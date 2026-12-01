@@ -4,7 +4,7 @@ import { validateDroppedFiles } from "@bdf/validation";
 import {
   fetchCustomDqdvCurves,
   fetchDemoBatch,
-  ingestCyclerBatch,
+  ingestSingleCyclerFile,
   triggerBatchExportDownload,
   updateBatchPulseWindow,
 } from "../services/cyclerApi";
@@ -13,6 +13,7 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
   const [batch, setBatch] = useState(null);
   const [visibleCellIds, setVisibleCellIds] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null); // { current, total, fileName }
   const [isUpdatingPulse, setIsUpdatingPulse] = useState(false);
   const [exportingFormat, setExportingFormat] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -25,14 +26,20 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
     setToastMsg(text);
     setTimeout(() => {
       setToastMsg((prev) => (prev === text ? null : prev));
-    }, 3200);
+    }, 3500);
   }, []);
 
   const applyNewBatch = useCallback((data) => {
-    setBatch(data);
-    setVisibleCellIds(data.cells.map((c) => c.cell_id));
+    const taggedCells = (data.cells || []).map((c) => ({
+      ...c,
+      _serverBatchId: data.batch_id,
+      _serverCellId: c.cell_id,
+    }));
+    setBatch({ ...data, cells: taggedCells });
+    setVisibleCellIds(taggedCells.map((c) => c.cell_id));
+
     const seeded = {};
-    for (const cell of data.cells) {
+    for (const cell of taggedCells) {
       for (const curve of cell.dqdv_curves || []) {
         seeded[`${cell.cell_id}:${curve.direction}:${curve.cycle_count}`] = curve;
       }
@@ -40,36 +47,125 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
     setCustomDqdvMap(seeded);
   }, []);
 
+  /**
+   * Sequential One-by-One file ingestion:
+   * Sends each file in its own gzipped HTTP request so multi-file drops never trigger
+   * Vercel's 4.5 MB 413 Payload Too Large error, appending each cell live onto the charts.
+   */
   const handleFilesDrop = useCallback(
-    async (rawFiles) => {
+    async (rawFiles, { appendToCurrent = false } = {}) => {
       setErrorMsg(null);
       const check = validateDroppedFiles(rawFiles);
       if (!check.valid) {
         setErrorMsg(check.errors.join(" "));
         return;
       }
-      if (check.errors.length > 0) {
-        showToast(check.errors[0]);
-      }
 
       setIsLoading(true);
+      const pulseWin = batch?.pulse_window_s ?? DEFAULTS.pulseWindowS;
+
+      let workingBatchId = appendToCurrent && batch ? batch.batch_id : null;
+      let accumulatedCells = appendToCurrent && batch ? [...batch.cells] : [];
+      let accumulatedRejected = appendToCurrent && batch ? [...(batch.rejected_files || [])] : [];
+      let totalProcessingMs = 0;
+      const perFileErrors = [...check.errors];
+
       try {
-        const result = await ingestCyclerBatch(check.files, {
-          pulseWindowS: batch?.pulse_window_s ?? DEFAULTS.pulseWindowS,
-        });
-        applyNewBatch(result);
-        showToast(
-          `Harmonized ${result.total_files} cycler file${result.total_files > 1 ? "s" : ""} in ${Math.round(
-            result.processing_ms
-          )} ms`
-        );
-      } catch (err) {
-        setErrorMsg(err.message || "Failed to ingest cycler files.");
+        for (let i = 0; i < check.files.length; i++) {
+          const file = check.files[i];
+          setUploadProgress({
+            current: i + 1,
+            total: check.files.length,
+            fileName: file.name,
+          });
+
+          try {
+            const resp = await ingestSingleCyclerFile(file, {
+              pulseWindowS: pulseWin,
+              appendToBatchId: workingBatchId,
+            });
+
+            if (!workingBatchId) {
+              workingBatchId = resp.batch_id;
+            }
+            totalProcessingMs += resp.processing_ms || 0;
+
+            // Extract the newly added cell from server response (last cell in resp.cells)
+            const latestServerCell = resp.cells[resp.cells.length - 1];
+            if (latestServerCell) {
+              const uiIndex = accumulatedCells.length + 1;
+              const uiCellId = `cell_${String(uiIndex).padStart(2, "0")}`;
+              const normalizedCell = {
+                ...latestServerCell,
+                cell_id: uiCellId,
+                _serverBatchId: resp.batch_id,
+                _serverCellId: latestServerCell.cell_id,
+                dqdv_curves: (latestServerCell.dqdv_curves || []).map((d) => ({
+                  ...d,
+                  cell_id: uiCellId,
+                })),
+              };
+              accumulatedCells = [...accumulatedCells, normalizedCell];
+
+              const mergedRows = accumulatedCells.reduce((s, c) => s + (c.row_count || 0), 0);
+              const liveBatch = {
+                batch_id: workingBatchId,
+                created_at: resp.created_at,
+                processing_ms: totalProcessingMs,
+                bdf_schema_version: resp.bdf_schema_version,
+                pulse_window_s: resp.pulse_window_s,
+                dqdv_v_step: resp.dqdv_v_step,
+                total_files: accumulatedCells.length,
+                total_rows: mergedRows,
+                cells: accumulatedCells,
+                rejected_files: accumulatedRejected,
+              };
+
+              setBatch(liveBatch);
+              setVisibleCellIds((prev) =>
+                appendToCurrent || i > 0
+                  ? Array.from(new Set([...prev, uiCellId]))
+                  : [uiCellId]
+              );
+              setCustomDqdvMap((prev) => {
+                const base = !appendToCurrent && i === 0 ? {} : { ...prev };
+                for (const curve of normalizedCell.dqdv_curves || []) {
+                  base[`${uiCellId}:${curve.direction}:${curve.cycle_count}`] = curve;
+                }
+                return base;
+              });
+            }
+
+            if (resp.rejected_files?.length) {
+              const newRej = resp.rejected_files[resp.rejected_files.length - 1];
+              if (
+                newRej &&
+                !accumulatedRejected.some((r) => r.file_name === newRej.file_name)
+              ) {
+                accumulatedRejected = [...accumulatedRejected, newRej];
+              }
+            }
+          } catch (fileErr) {
+            perFileErrors.push(fileErr.message || `${file.name}: Upload failed`);
+          }
+        }
+
+        if (perFileErrors.length > 0) {
+          setErrorMsg(perFileErrors.join(" | "));
+        }
+        if (accumulatedCells.length > 0) {
+          showToast(
+            `Harmonized ${accumulatedCells.length} cycler file${
+              accumulatedCells.length > 1 ? "s" : ""
+            } in ${Math.round(totalProcessingMs)} ms`
+          );
+        }
       } finally {
         setIsLoading(false);
+        setUploadProgress(null);
       }
     },
-    [applyNewBatch, batch?.pulse_window_s, showToast]
+    [batch, showToast]
   );
 
   const handleLoadDemo = useCallback(async () => {
@@ -84,7 +180,7 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
         )} ms`
       );
     } catch (err) {
-      setErrorMsg(err.message || "Could not reach FastAPI backend on port 8000.");
+      setErrorMsg(err.message || "Could not load demo batch.");
     } finally {
       setIsLoading(false);
     }
@@ -124,14 +220,14 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
       setErrorMsg(null);
       try {
         const updated = await updateBatchPulseWindow(batch.batch_id, Number(newWindowS));
-        setBatch(updated);
+        applyNewBatch(updated);
       } catch (err) {
         setErrorMsg(err.message || "Failed to update DCIR pulse window.");
       } finally {
         setIsUpdatingPulse(false);
       }
     },
-    [batch]
+    [batch, applyNewBatch]
   );
 
   const ensureDqdvCurves = useCallback(
@@ -140,11 +236,15 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
       const missing = cycles.filter((cyc) => !customDqdvMap[`${cellId}:${direction}:${cyc}`]);
       if (missing.length === 0) return;
 
+      const targetCell = batch.cells.find((c) => c.cell_id === cellId);
+      const serverBatchId = targetCell?._serverBatchId || batch.batch_id;
+      const serverCellId = targetCell?._serverCellId || cellId;
+
       setIsLoadingDqdv(true);
       try {
         const fetched = await fetchCustomDqdvCurves({
-          batchId: batch.batch_id,
-          cellId,
+          batchId: serverBatchId,
+          cellId: serverCellId,
           cycles: missing,
           direction,
           vStep: batch.dqdv_v_step,
@@ -155,12 +255,22 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
             next[`${cellId}:${direction}:${cyc}`] = { empty: true, voltage_v: [], dqdv_mah_v: [] };
           }
           for (const curve of fetched) {
-            next[`${cellId}:${curve.direction}:${curve.cycle_count}`] = curve;
+            next[`${cellId}:${curve.direction}:${curve.cycle_count}`] = {
+              ...curve,
+              cell_id: cellId,
+            };
           }
           return next;
         });
-      } catch (err) {
-        setErrorMsg(err.message || "Could not compute requested dQ/dV curve.");
+      } catch {
+        // Mark attempted cycles so UI does not retry in a loop if serverless cache expired
+        setCustomDqdvMap((prev) => {
+          const next = { ...prev };
+          for (const cyc of missing) {
+            next[`${cellId}:${direction}:${cyc}`] = { empty: true, voltage_v: [], dqdv_mah_v: [] };
+          }
+          return next;
+        });
       } finally {
         setIsLoadingDqdv(false);
       }
@@ -174,8 +284,18 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
       const key = cellId ? `${format}:${cellId}` : format;
       setExportingFormat(key);
       setErrorMsg(null);
+
+      const targetCell = cellId ? batch.cells.find((c) => c.cell_id === cellId) : null;
+      const exportBatchId = targetCell?._serverBatchId || batch.batch_id;
+      const exportCellId = targetCell?._serverCellId || cellId;
+
       try {
-        const fname = await triggerBatchExportDownload(batch.batch_id, format, cellId);
+        const fname = await triggerBatchExportDownload(
+          exportBatchId,
+          format,
+          exportCellId,
+          batch
+        );
         showToast(`Downloaded ${fname}`);
       } catch (err) {
         setErrorMsg(err.message || `Export (${format.toUpperCase()}) failed.`);
@@ -213,6 +333,7 @@ export function useBatchWorkbench(palette = TRACE_PALETTE) {
     cellColorMap,
     customDqdvMap,
     isLoading,
+    uploadProgress,
     isUpdatingPulse,
     isLoadingDqdv,
     exportingFormat,

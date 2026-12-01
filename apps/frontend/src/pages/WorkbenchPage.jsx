@@ -30,6 +30,7 @@ export default function WorkbenchPage() {
     cellColorMap,
     customDqdvMap,
     isLoading,
+    uploadProgress,
     isUpdatingPulse,
     isLoadingDqdv,
     exportingFormat,
@@ -139,7 +140,8 @@ export default function WorkbenchPage() {
           <DropzonePanel
             compact={false}
             isLoading={isLoading}
-            onFilesDrop={handleFilesDrop}
+            uploadProgress={uploadProgress}
+            onFilesDrop={(files) => handleFilesDrop(files, { appendToCurrent: false })}
             onLoadDemo={handleLoadDemo}
           />
         ) : (
@@ -151,11 +153,12 @@ export default function WorkbenchPage() {
               onExport={handleExport}
             />
 
-            {/* Compact Multi-Cycler Drop Bar */}
+            {/* Compact Multi-Cycler Drop Bar (appends onto current cohort, use Reset to clear) */}
             <DropzonePanel
               compact={true}
               isLoading={isLoading}
-              onFilesDrop={handleFilesDrop}
+              uploadProgress={uploadProgress}
+              onFilesDrop={(files) => handleFilesDrop(files, { appendToCurrent: true })}
               onLoadDemo={handleLoadDemo}
             />
 

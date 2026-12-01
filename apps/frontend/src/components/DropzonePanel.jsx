@@ -20,6 +20,7 @@ const HARDWARE_ECOSYSTEM = [
 export default function DropzonePanel({
   compact = false,
   isLoading = false,
+  uploadProgress = null,
   onFilesDrop,
   onLoadDemo,
 }) {
@@ -73,11 +74,20 @@ export default function DropzonePanel({
         />
         <div className="vq-dropbar-info">
           <UploadCloud size={16} className="text-accent" />
-          <span>
-            <strong>Ingest Cycler Files:</strong> Drag &amp; drop mixed{" "}
-            <code>.res</code>, <code>.nda</code>, <code>.ndax</code>, <code>.mpr</code>,{" "}
-            <code>.mpt</code>, or <code>.txt</code> files here to harmonize a new cohort
-          </span>
+          {isLoading && uploadProgress ? (
+            <span>
+              <strong>
+                Harmonizing ({uploadProgress.current}/{uploadProgress.total}):
+              </strong>{" "}
+              <code>{uploadProgress.fileName}</code>...
+            </span>
+          ) : (
+            <span>
+              <strong>Ingest Cycler Files:</strong> Drag &amp; drop mixed{" "}
+              <code>.res</code>, <code>.nda</code>, <code>.ndax</code>, <code>.mpr</code>,{" "}
+              <code>.mpt</code>, or <code>.txt</code> files here (uploads sequentially with auto-gzip)
+            </span>
+          )}
         </div>
 
         <div className="vq-dropbar-btns">
@@ -88,7 +98,7 @@ export default function DropzonePanel({
             onClick={() => inputRef.current?.click()}
           >
             {isLoading ? <Loader2 size={13} className="spin" /> : <Plus size={13} />}
-            <span>Upload Files</span>
+            <span>Add / Upload Files</span>
           </button>
           <button
             type="button"
@@ -140,7 +150,9 @@ export default function DropzonePanel({
 
           <h1 className="vq-hero-title">
             {isLoading
-              ? "Harmonizing Raw Cycler Streams..."
+              ? uploadProgress
+                ? `Harmonizing (${uploadProgress.current}/${uploadProgress.total}): ${uploadProgress.fileName}`
+                : "Harmonizing Raw Cycler Streams..."
               : "Drop Mixed Cycler Files to Harmonize & Analyze"}
           </h1>
 

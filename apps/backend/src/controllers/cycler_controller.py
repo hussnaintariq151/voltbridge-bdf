@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import os
 import shutil
 import tempfile
@@ -36,6 +37,9 @@ async def ingest_uploaded_batch(
     files: list[UploadFile],
     pulse_window_s: float = settings.DEFAULT_PULSE_WINDOW_S,
     dqdv_v_step: float = settings.DEFAULT_DQDV_V_STEP,
+    append_to_batch_id: str | None = None,
+    is_gzipped: bool = False,
+    original_filename: str | None = None,
 ) -> BatchAnalysisResponse:
     if not files:
         raise HTTPException(status_code=400, detail="Please upload at least one cycler file.")
@@ -47,22 +51,41 @@ async def ingest_uploaded_batch(
         )
 
     t0 = time.perf_counter()
-    batch_id = uuid.uuid4().hex[:12]
+
+    existing_batch: BatchAnalysisResponse | None = None
+    if append_to_batch_id:
+        try:
+            existing_batch = batch_store.load_summary(append_to_batch_id)
+        except FileNotFoundError:
+            existing_batch = None
+
+    batch_id = existing_batch.batch_id if existing_batch else (append_to_batch_id or uuid.uuid4().hex[:12])
     batch_store.create_batch_dir(batch_id)
 
     max_bytes = settings.MAX_FILE_SIZE_MB * 1024 * 1024
-    cells: list[CellAnalysis] = []
-    rejected: list[RejectedFile] = []
-    total_rows = 0
+    cells: list[CellAnalysis] = list(existing_batch.cells) if existing_batch else []
+    rejected: list[RejectedFile] = list(existing_batch.rejected_files) if existing_batch else []
+    total_rows = existing_batch.total_rows if existing_batch else 0
+    start_idx = len(cells) + 1
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="voltbridge_upload_"))
     try:
-        for idx, upload in enumerate(files, start=1):
-            orig_name = os.path.basename(upload.filename or f"channel_{idx}.dat")
+        for offset, upload in enumerate(files):
+            idx = start_idx + offset
+            raw_name = (
+                original_filename
+                if (original_filename and len(files) == 1)
+                else (upload.filename or f"channel_{idx}.dat")
+            )
+            orig_name = os.path.basename(raw_name)
+            if orig_name.lower().endswith(".gz") and is_gzipped:
+                orig_name = orig_name[:-3]
+
+            raw_upload_path = tmp_dir / f"{idx:02d}_raw_{orig_name}"
             safe_path = tmp_dir / f"{idx:02d}_{orig_name}"
 
             size_written = 0
-            with open(safe_path, "wb") as out_f:
+            with open(raw_upload_path, "wb") as out_f:
                 while chunk := await upload.read(1024 * 1024):
                     size_written += len(chunk)
                     if size_written > max_bytes:
@@ -78,6 +101,33 @@ async def ingest_uploaded_batch(
                     )
                 )
                 continue
+
+            # Transparently decompress client-side CompressionStream('gzip') payloads
+            with open(raw_upload_path, "rb") as chk_f:
+                magic2 = chk_f.read(2)
+
+            if is_gzipped or (magic2 == b"\x1f\x8b" and not orig_name.lower().endswith(".gz")):
+                try:
+                    decomp_bytes = 0
+                    with gzip.open(raw_upload_path, "rb") as gz_in, open(safe_path, "wb") as dec_out:
+                        while dchunk := gz_in.read(1024 * 1024):
+                            decomp_bytes += len(dchunk)
+                            if decomp_bytes > max_bytes:
+                                raise ValueError(
+                                    f"Decompressed file exceeds {settings.MAX_FILE_SIZE_MB} MB."
+                                )
+                            dec_out.write(dchunk)
+                except Exception as gz_exc:
+                    rejected.append(
+                        RejectedFile(
+                            file_name=orig_name,
+                            detected_vendor="CORRUPT_GZIP",
+                            reason=f"Gzip decompression failed: {gz_exc}",
+                        )
+                    )
+                    continue
+            else:
+                safe_path = raw_upload_path
 
             detected = detect_vendor(str(safe_path))
             if detected in ("UNKNOWN", "CORRUPT_ZIP"):

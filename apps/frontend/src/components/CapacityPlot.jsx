@@ -3,16 +3,66 @@ import { TrendingDown } from "lucide-react";
 import { DEFAULTS } from "@bdf/constants";
 import PlotlyChart from "./PlotlyChart";
 
+function buildIntegerCycleAxis(allCycles, plotTheme) {
+  const base = {
+    title: { text: "Cycle Number", font: { size: 11.5, color: plotTheme.axisTitleColor } },
+    gridcolor: plotTheme.gridColor,
+    linecolor: plotTheme.lineColor,
+    mirror: true,
+    ticks: "outside",
+    tickcolor: plotTheme.lineColor,
+    zeroline: false,
+    tickfont: { family: "JetBrains Mono, monospace", size: 10.5, color: plotTheme.tickColor },
+  };
+
+  if (!allCycles.length) return base;
+
+  const minC = Math.min(...allCycles);
+  const maxC = Math.max(...allCycles);
+  const span = maxC - minC;
+
+  if (span === 0) {
+    return {
+      ...base,
+      tickmode: "linear",
+      tick0: minC,
+      dtick: 1,
+      range: [minC - 0.8, maxC + 0.8],
+      tickformat: "d",
+    };
+  }
+
+  if (span <= 15) {
+    return {
+      ...base,
+      tickmode: "linear",
+      tick0: minC,
+      dtick: 1,
+      tickformat: "d",
+    };
+  }
+
+  return {
+    ...base,
+    dtick: Math.max(1, Math.ceil(span / 8)),
+    tickformat: "d",
+  };
+}
+
 export default function CapacityPlot({ cells, cellColorMap, plotTheme }) {
   const [metric, setMetric] = useState("retention"); // "retention" | "mah" | "ce"
 
   const { traces, layout } = useMemo(() => {
+    const allX = [];
+
     const plotTraces = cells.map((cell) => {
       const pts = (cell.cycle_kpis || []).filter((p) =>
         metric === "ce" ? p.ce_pct != null : p.q_dchg_mah > 1e-6
       );
 
       const x = pts.map((p) => p.cycle_count);
+      allX.push(...x);
+
       const y = pts.map((p) => {
         if (metric === "retention") return p.retention_pct;
         if (metric === "ce") return p.ce_pct;
@@ -29,7 +79,7 @@ export default function CapacityPlot({ cells, cellColorMap, plotTheme }) {
         mode: pts.length <= 60 ? "lines+markers" : "lines",
         name: cell.file_name,
         line: { color, width: 2.3 },
-        marker: { color, size: 5 },
+        marker: { color, size: pts.length === 1 ? 8 : 5 },
         hovertemplate: `<b>${cell.file_name}</b><br>Cycle %{x}: <b>%{y:.2f}${unitSuffix}</b><extra></extra>`,
       };
     });
@@ -87,16 +137,7 @@ export default function CapacityPlot({ cells, cellColorMap, plotTheme }) {
           bordercolor: plotTheme.hoverBorder,
           font: { family: "JetBrains Mono, monospace", size: 11, color: plotTheme.hoverText },
         },
-        xaxis: {
-          title: { text: "Cycle Number", font: { size: 11.5, color: plotTheme.axisTitleColor } },
-          gridcolor: plotTheme.gridColor,
-          linecolor: plotTheme.lineColor,
-          mirror: true,
-          ticks: "outside",
-          tickcolor: plotTheme.lineColor,
-          zerolinecolor: plotTheme.zeroLineColor,
-          tickfont: { family: "JetBrains Mono, monospace", size: 10.5, color: plotTheme.tickColor },
-        },
+        xaxis: buildIntegerCycleAxis(allX, plotTheme),
         yaxis: {
           title: { text: yTitle, font: { size: 11.5, color: plotTheme.axisTitleColor } },
           gridcolor: plotTheme.gridColor,
