@@ -1,13 +1,3 @@
----
-title: VoltBridge BDF Cycler API
-emoji: ⚡
-colorFrom: blue
-colorTo: green
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # VoltBridge BDF — 10-Second Multi-Cycler Battery Analytics Workbench
 
 A thin, R&D-ready **React + FastAPI** monorepo that turns raw mixed-vendor battery cycler files (**Arbin**, **Neware**, **BioLogic**, **Maccor**) into harmonized **Battery Data Format (BDF)** datasets and interactive electrochemical diagnostics in seconds.

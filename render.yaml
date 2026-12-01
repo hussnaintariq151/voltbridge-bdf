@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: voltbridge-bdf-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: APP_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: TMP_BATCH_DIR
+        value: /tmp/voltbridge_batches
+      - key: MALLOC_ARENA_MAX
+        value: "2"
