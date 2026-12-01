@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +62,7 @@ class Settings(BaseSettings):
     MAX_FILE_SIZE_MB: int = 250
     DEFAULT_PULSE_WINDOW_S: float = 10.0
     DEFAULT_DQDV_V_STEP: float = 0.005
-    TMP_BATCH_DIR: Path = BACKEND_ROOT / ".tmp_batches"
+    TMP_BATCH_DIR: Path = Path(tempfile.gettempdir()) / "voltbridge_batches"
 
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),

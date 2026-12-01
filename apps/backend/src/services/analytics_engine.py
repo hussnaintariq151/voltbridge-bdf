@@ -5,7 +5,30 @@ from typing import Literal
 
 import numpy as np
 import polars as pl
-from scipy.signal import savgol_filter
+
+try:
+    from scipy.signal import savgol_filter as _scipy_savgol
+except ImportError:
+    _scipy_savgol = None
+
+
+def _smooth_savgol_poly2(y: np.ndarray, window_length: int) -> np.ndarray:
+    """Quadratic Savitzky-Golay filter (uses SciPy if present, or exact NumPy Vandermonde fallback)."""
+    if _scipy_savgol is not None:
+        return _scipy_savgol(y, window_length=window_length, polyorder=2)
+
+    half = window_length // 2
+    grid = np.arange(-half, half + 1, dtype=np.float64)
+    kernel = np.linalg.pinv(np.vander(grid, 3, increasing=True))[0]
+    out = np.convolve(y, kernel[::-1], mode="same")
+
+    # Polynomial boundary interpolation matching scipy mode='interp'
+    idx_left = np.arange(window_length, dtype=np.float64)
+    out[:half] = np.polyval(np.polyfit(idx_left, y[:window_length], 2), idx_left[:half])
+
+    idx_right = np.arange(window_length, dtype=np.float64)
+    out[-half:] = np.polyval(np.polyfit(idx_right, y[-window_length:], 2), idx_right[-half:])
+    return out
 
 from src.config.settings import VENDOR_METADATA
 from src.models.schemas import (
@@ -228,7 +251,7 @@ def compute_dqdv(
 
     win = min(15, len(q_grid) if len(q_grid) % 2 == 1 else len(q_grid) - 1)
     if win >= 5:
-        q_smooth = savgol_filter(q_grid, window_length=win, polyorder=2)
+        q_smooth = _smooth_savgol_poly2(q_grid, window_length=win)
     else:
         q_smooth = q_grid
 

@@ -3,8 +3,29 @@
   "installCommand": "npm install",
   "buildCommand": "npm run build --workspace=@bdf/frontend",
   "outputDirectory": "apps/frontend/dist",
-  "framework": "vite",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{node_modules/**,apps/frontend/**,apps/backend/tests/**,docs/**}"
+    }
+  },
   "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/docs",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "/api/index.py"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"

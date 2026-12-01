@@ -149,12 +149,12 @@ async def ingest_uploaded_batch(
     return response
 
 
-def load_demo_batch(
+def _populate_demo_into_batch_id(
+    batch_id: str,
     pulse_window_s: float = settings.DEFAULT_PULSE_WINDOW_S,
     dqdv_v_step: float = settings.DEFAULT_DQDV_V_STEP,
 ) -> BatchAnalysisResponse:
     t0 = time.perf_counter()
-    batch_id = f"demo_{uuid.uuid4().hex[:8]}"
     batch_store.create_batch_dir(batch_id)
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="voltbridge_demo_"))
@@ -198,13 +198,35 @@ def load_demo_batch(
     return response
 
 
+def _ensure_batch_available(batch_id: str) -> BatchAnalysisResponse:
+    """Loads batch summary, transparently regenerating deterministic demo batches on serverless cold starts."""
+    try:
+        return batch_store.load_summary(batch_id)
+    except FileNotFoundError:
+        if batch_id.startswith("demo_"):
+            return _populate_demo_into_batch_id(batch_id)
+        raise
+
+
+def load_demo_batch(
+    pulse_window_s: float = settings.DEFAULT_PULSE_WINDOW_S,
+    dqdv_v_step: float = settings.DEFAULT_DQDV_V_STEP,
+) -> BatchAnalysisResponse:
+    batch_id = f"demo_{uuid.uuid4().hex[:8]}"
+    return _populate_demo_into_batch_id(
+        batch_id=batch_id,
+        pulse_window_s=pulse_window_s,
+        dqdv_v_step=dqdv_v_step,
+    )
+
+
 def get_batch_analysis(batch_id: str) -> BatchAnalysisResponse:
-    return batch_store.load_summary(batch_id)
+    return _ensure_batch_available(batch_id)
 
 
 def recompute_batch_dcir(batch_id: str, pulse_window_s: float) -> BatchAnalysisResponse:
     t0 = time.perf_counter()
-    existing = batch_store.load_summary(batch_id)
+    existing = _ensure_batch_available(batch_id)
     updated_cells: list[CellAnalysis] = []
 
     for cell in existing.cells:
@@ -237,7 +259,7 @@ def recompute_batch_dcir(batch_id: str, pulse_window_s: float) -> BatchAnalysisR
 
 
 def compute_custom_dqdv(batch_id: str, req: DqdvRequest) -> list[DqdvCurve]:
-    summary = batch_store.load_summary(batch_id)
+    summary = _ensure_batch_available(batch_id)
     cell = next((c for c in summary.cells if c.cell_id == req.cell_id), None)
     if cell is None:
         raise HTTPException(status_code=404, detail=f"Cell '{req.cell_id}' not found.")
@@ -272,6 +294,7 @@ def download_export(
     fmt: Literal["parquet", "csv", "json"],
     cell_id: str | None = None,
 ) -> Response:
+    _ensure_batch_available(batch_id)
     if fmt == "parquet":
         data, filename = export_bdf_parquet(batch_id, cell_id=cell_id)
         media_type = "application/vnd.apache.parquet"

@@ -1,0 +1,10 @@
+fastapi>=0.115.0
+python-multipart>=0.0.9
+pydantic>=2.9.0
+pydantic-settings>=2.5.2
+polars>=1.9.0
+numpy>=1.26.4
+pandas>=2.2.2
+NewareNDA>=2024.7.0
+yadg>=5.1.0
+access-parser>=0.0.6
