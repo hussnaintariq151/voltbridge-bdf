@@ -156,7 +156,8 @@ def compute_dcir(df: pl.DataFrame, pulse_window_s: float = 10.0) -> pl.DataFrame
     st = df["step_type"].to_numpy()
 
     max_abs_i = float(np.nanmax(np.abs(i))) if len(i) > 0 else 0.0
-    min_pulse_di = max(1e-6, max_abs_i * 0.05)
+    # 0.5% of peak current (50x above REST deadband) preserves low-rate C/20 pulses in rate tests
+    min_pulse_di = max(1e-6, max_abs_i * 0.005)
 
     trans_idx = np.flatnonzero((st[:-1] == "REST") & (st[1:] != "REST")) + 1
     records: list[dict[str, int | float | str]] = []

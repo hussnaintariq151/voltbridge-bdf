@@ -4,12 +4,14 @@ import time
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from src.config.settings import settings
 
 
 def register_middlewares(app: FastAPI) -> None:
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     origins = settings.cors_origin_list
     wildcard = "*" in origins
     app.add_middleware(
