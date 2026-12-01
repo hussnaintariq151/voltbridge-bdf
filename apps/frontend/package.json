@@ -9,9 +9,9 @@
     "preview": "vite preview --port 4173 --host"
   },
   "dependencies": {
-    "@bdf/constants": "*",
-    "@bdf/shared-types": "*",
-    "@bdf/validation": "*",
+    "@bdf/constants": "file:../../packages/constants",
+    "@bdf/shared-types": "file:../../packages/shared-types",
+    "@bdf/validation": "file:../../packages/validation",
     "lucide-react": "^0.454.0",
     "plotly.js-dist-min": "^2.35.2",
     "react": "^18.3.1",
